@@ -308,7 +308,7 @@ construct_2factor_rows <- function(r1, r2 = NULL, single_year = TRUE, var_name, 
       format(round(r2$sem_ab, 3), nsmall=3),
       format(round(r2$lsd_val_ab, 3), nsmall=3),
       format(round(r2$cv_val_ab, 2), nsmall=2),
-      format(round(r2$gm, 3), nsmall=3)
+      r2$gm, 3
     )
     
     pooled_a <- format(round((r1$means_a + r2$means_a) / 2, 3), nsmall = 3)
@@ -785,9 +785,9 @@ get_results_2factor_updated <- function(d, var, design = "rcbd_2f", main_is_col2
   lsd_val_ab <- qt(0.975, df = df_ab) * sqrt(2 * mse_ab / r)
   
   return(list(
-    vals_a = vals_a, means_a = unname(groups_a[[1]]), sem_a = unname(sem_a), sig_a = sig_a, lsd_val_a = unname(lsd_val_a),
-    vals_b = vals_b, means_b = unname(groups_b[[1]]), sem_b = unname(sem_b), sig_b = sig_b, lsd_val_b = unname(lsd_val_b),
-    comb_names = comb_names, vals_ab = vals_ab, means_ab = unname(grp_int_sorted[[1]]),
+    vals_a = vals_a, means_a = unname(groups_a[[1]]), sem_a = unname(sem_a), sig_a = sig_a, lsd_val_a = unname(lsd_val_a), letters_a = unname(as.character(groups_a[[2]])),
+    vals_b = vals_b, means_b = unname(groups_b[[1]]), sem_b = unname(sem_b), sig_b = sig_b, lsd_val_b = unname(lsd_val_b), letters_b = unname(as.character(groups_b[[2]])),
+    comb_names = comb_names, vals_ab = vals_ab, means_ab = unname(grp_int_sorted[[1]]), letters_ab = unname(as.character(grp_int_sorted[[2]])),
     sem_ab = unname(sem_ab), lsd_val_ab = unname(lsd_val_ab), cv_val = unname(cv_val), cv_val_ab = unname(cv_val_ab), sig_ab = sig_ab, gm = unname(gm),
     levels_a = levels_a, levels_b = levels_b,
     df_ab = df_ab, mse_ab = mse_ab
@@ -1453,8 +1453,17 @@ server <- function(input, output, session) {
         )
       })
       
+      sorted_genotypes <- sort_genotypes(d$genotype)
       err_df <- compute_custom_errors(d, var, "genotype", input$error_bar_type, res$lsd, pooled_sem = NA)
-      err_df$Letters <- unname(res$letters)
+      
+      # Safe-merge letters to secure correct grouping alignment (prevents numeric sort errors)
+      letters_df <- data.frame(
+        genotype = as.character(sorted_genotypes),
+        Letters = as.character(res$letters),
+        stringsAsFactors = FALSE
+      )
+      err_df$genotype_char <- as.character(err_df$genotype)
+      err_df <- merge(err_df, letters_df, by.x = "genotype_char", by.y = "genotype", all.x = TRUE)
       err_df$Treatment <- err_df$genotype
       
       if (input$ylim_zero) {
@@ -1495,10 +1504,10 @@ server <- function(input, output, session) {
         get_results_2factor_updated(d, var, design, main_is_col2_param)
       }, error = function(e) {
         list(
-          vals_a = rep("", length(unique(d$factor_a))), sem_a = 0, lsd_val_a = 0,
-          vals_b = rep("", length(unique(d$factor_b))), sem_b = 0, lsd_val_b = 0,
+          vals_a = rep("", length(unique(d$factor_a))), sem_a = 0, lsd_val_a = 0, letters_a = rep("", length(unique(d$factor_a))),
+          vals_b = rep("", length(unique(d$factor_b))), sem_b = 0, lsd_val_b = 0, letters_b = rep("", length(unique(d$factor_b))),
           comb_names = paste(d$factor_a, "x", d$factor_b), vals_ab = rep("", nrow(d)), sem_ab = 0, lsd_val_ab = 0,
-          df_ab = 0, mse_ab = 0
+          df_ab = 0, mse_ab = 0, levels_a = sort_genotypes(unique(d$factor_a)), levels_b = sort_genotypes(unique(d$factor_b))
         )
       })
       
@@ -1506,7 +1515,15 @@ server <- function(input, output, session) {
       
       if (plot_type == "fact_a") {
         err_df <- compute_custom_errors(d, var, "factor_a", input$error_bar_type, res$lsd_val_a, pooled_sem = NA)
-        err_df$Letters <- unname(res$vals_a)
+        
+        # Safe-merge Factor A letters (Displays Duncan letters only, removing numeric mean strings)
+        letters_df <- data.frame(
+          factor_a = as.character(res$levels_a),
+          Letters = as.character(res$letters_a),
+          stringsAsFactors = FALSE
+        )
+        err_df$factor_a_char <- as.character(err_df$factor_a)
+        err_df <- merge(err_df, letters_df, by.x = "factor_a_char", by.y = "factor_a", all.x = TRUE)
         err_df$Factor <- unname(err_df$factor_a)
         
         if (input$ylim_zero) {
@@ -1532,7 +1549,15 @@ server <- function(input, output, session) {
         
       } else if (plot_type == "fact_b") {
         err_df <- compute_custom_errors(d, var, "factor_b", input$error_bar_type, res$lsd_val_b, pooled_sem = NA)
-        err_df$Letters <- unname(res$vals_b)
+        
+        # Safe-merge Factor B letters (Displays Duncan letters only, removing numeric mean strings)
+        letters_df <- data.frame(
+          factor_b = as.character(res$levels_b),
+          Letters = as.character(res$letters_b),
+          stringsAsFactors = FALSE
+        )
+        err_df$factor_b_char <- as.character(err_df$factor_b)
+        err_df <- merge(err_df, letters_df, by.x = "factor_b_char", by.y = "factor_b", all.x = TRUE)
         err_df$Factor <- unname(err_df$factor_b)
         
         if (input$ylim_zero) {
