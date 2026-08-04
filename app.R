@@ -25,26 +25,30 @@ standardize_names <- function(df) {
   treat_idx <- which(names(df) %in% c("treatment", "treatments", "genotype", "genotypes", "varieties", "variety", "trt", "line", "lines", "strain", "cultivar", "hybrid"))
   if (length(treat_idx) > 0) {
     names(df)[treat_idx[1]] <- "genotype"
+  } else {
+    # Fallback to first column that isn't rep or block
+    exclude_cols <- c("rep", "block", "sl. no.", "s.n.", "id", "sl.no", "serial")
+    valid_cols <- setdiff(names(df), exclude_cols)
+    if (length(valid_cols) > 0) {
+      names(df)[which(names(df) == valid_cols[1])] <- "genotype"
+    } else if (ncol(df) > 0) {
+      names(df)[1] <- "genotype"
+    }
   }
   
   return(df)
 }
 
-# 2-Factor Column Standardisation
+# 2-Factor Column Standardisation (Strictly Positional)
 standardize_2factor_names <- function(df) {
   names(df) <- tolower(trimws(names(df)))
   
-  # Column 1: Replication
-  rep_idx <- which(names(df) %in% c("rep", "replication"))
-  if (length(rep_idx) > 0) names(df)[rep_idx[1]] <- "rep"
-  
-  # Column 2: Factor A
-  fa_idx <- which(names(df) %in% c("variety", "varieties", "fa", "factor_a", "treatment_a", "spa", "tillage"))
-  if (length(fa_idx) > 0) names(df)[fa_idx[1]] <- "factor_a"
-  
-  # Column 3: Factor B
-  fb_idx <- which(names(df) %in% c("cover", "fb", "factor_b", "treatment_b", "var", "nitrogen"))
-  if (length(fb_idx) > 0) names(df)[fb_idx[1]] <- "factor_b"
+  # Position-based standardization
+  if (ncol(df) >= 3) {
+    names(df)[1] <- "rep"
+    names(df)[2] <- "factor_a"
+    names(df)[3] <- "factor_b"
+  }
   
   return(df)
 }
@@ -90,7 +94,7 @@ construct_1factor_rows <- function(r1, r2 = NULL, single_year = TRUE, var_name, 
       "-------------------------", 
       "F Test",
       "SEm(±)",
-      "LSD<sub>(0.05)</sub>",
+      "LSD(0.05)",
       "CV, %",
       "-------------------------"  
     )
@@ -166,7 +170,7 @@ construct_1factor_rows <- function(r1, r2 = NULL, single_year = TRUE, var_name, 
       as.character(genotypes),
       "F Test",
       "SEm(±)",
-      "LSD<sub>(0.05)</sub>",
+      "LSD(0.05)",
       "CV, %",
       "Grand Mean"
     )
@@ -221,15 +225,10 @@ construct_1factor_rows <- function(r1, r2 = NULL, single_year = TRUE, var_name, 
 
 # Construct Formatted 2-Factor Continuous Table Rows
 construct_2factor_rows <- function(r1, r2 = NULL, single_year = TRUE, var_name, factor_a_col_name, factor_b_col_name, design) {
-  if (design == "split_plot") {
-    fact_a_name <- paste0("Factor A (SPA)")
-    fact_b_name <- paste0("Factor B (VAR)")
-    fact_ab_name <- "Factor A Factor B*"
-  } else {
-    fact_a_name <- paste0("Factor A (", factor_a_col_name, ")")
-    fact_b_name <- paste0("Factor B (", factor_b_col_name, ")")
-    fact_ab_name <- "Factor A Factor B*"
-  }
+  # Format factor labels as Factor A: (Factor Name)
+  fact_a_name <- paste0("Factor A: ", factor_a_col_name)
+  fact_b_name <- paste0("Factor B: ", factor_b_col_name)
+  fact_ab_name <- "Factor A * Factor B"
   
   levels_a <- r1$levels_a
   levels_b <- r1$levels_b
@@ -240,21 +239,21 @@ construct_2factor_rows <- function(r1, r2 = NULL, single_year = TRUE, var_name, 
     paste0(levels_a),
     "F Test",
     "SEm(±)",
-    "LSD<sub>(0.05)</sub>",
+    "LSD(0.05)",
     fact_b_name,
     paste0(levels_b),
     "F Test",
     "SEm(±)",
-    "LSD<sub>(0.05)</sub>",
+    "LSD(0.05)",
     "CV, %",
-    "Factor A* Factor B (F test)",
+    "Factor A * Factor B (F test)",
     "Grand Mean",
     "Interaction",
     fact_ab_name,
     comb_names,
     "F Test",
     "SEm(±)",
-    "LSD<sub>(0.05)</sub>",
+    "LSD(0.05)",
     "CV, %",
     "Grand Mean"
   )
@@ -368,7 +367,7 @@ compute_regression_stats <- function(df, x_var, y_col) {
   
   if (length(x_vals) < 2 || sd(x_vals) == 0 || sd(y_vals) == 0) {
     return(list(
-      stats_text = "Equation: N/A\nR: N/A\nR²: N/A\nRMSE: N/A",
+      stats_text = "Equation: N/A\nR: N/A\nR2: N/A\nRMSE: N/A",
       slope = NA, intercept = NA, r = NA, r2 = NA, rmse = NA
     ))
   }
@@ -390,7 +389,7 @@ compute_regression_stats <- function(df, x_var, y_col) {
   stats_text <- paste0(
     "Equation: ", equation, "\n",
     "R: ", format(round(r_val, 3), nsmall = 3), "\n",
-    "R²: ", format(round(r2_val, 3), nsmall = 3), "\n",
+    "R2: ", format(round(r2_val, 3), nsmall = 3), "\n",
     "RMSE: ", format(round(rmse_val, 3), nsmall = 3)
   )
   return(list(
@@ -911,7 +910,8 @@ analyze_and_save_1factor_generalized <- function(file1_path, file2_path = NULL, 
   
   final_sheet_df <- do.call(cbind, final_df_list)
   
-  start_row <- if (single_year) 1 else 3
+  # Set starting offset to prevent header overwrites
+  start_row <- if (single_year) 2 else 4
   writeData(wb, sheet = 1, x = final_sheet_df, startCol = 1, startRow = start_row, colNames = FALSE)
   
   if (single_year) {
@@ -935,13 +935,15 @@ analyze_and_save_1factor_generalized <- function(file1_path, file2_path = NULL, 
   }
   
   total_cols <- ncol(final_sheet_df)
-  total_rows <- nrow(final_sheet_df) + start_row
+  total_rows <- nrow(final_sheet_df) + start_row - 1
   
   bold_left <- createStyle(fontName = "Arial", fontSize = 10, textDecoration = "bold", halign = "left")
   bold_center <- createStyle(fontName = "Arial", fontSize = 10, textDecoration = "bold", halign = "center")
   center_data <- createStyle(fontName = "Arial", fontSize = 10, halign = "center")
-  border_top_style <- createStyle(border = "Top", borderColour = "black", borderStyle = "thin")
-  border_bottom_style <- createStyle(border = "Bottom", borderColour = "black", borderStyle = "thin")
+  
+  # Configured dividers to medium/bold border thickness
+  border_top_style <- createStyle(border = "Top", borderColour = "black", borderStyle = "medium")
+  border_bottom_style <- createStyle(border = "Bottom", borderColour = "black", borderStyle = "medium")
   border_double_bottom <- createStyle(border = "Bottom", borderColour = "black", borderStyle = "double")
   
   labels_col <- final_sheet_df[, 1]
@@ -978,25 +980,28 @@ run_2factor_generalized <- function(file1_path, file2_path = NULL, file1_name, f
   single_year <- is.null(file2_path)
   
   d1 <- read_any_file(file1_path, file1_name)
-  d1 <- standardize_2factor_names(d1)
   raw_headers1 <- names(d1)
   
-  factor_a_col_name <- raw_headers1[2]
-  factor_b_col_name <- raw_headers1[3]
+  # Store original column names before positional standardisation
+  factor_a_col_name <- if (length(raw_headers1) >= 2) raw_headers1[2] else "Factor A"
+  factor_b_col_name <- if (length(raw_headers1) >= 3) raw_headers1[3] else "Factor B"
+  
+  d1 <- standardize_2factor_names(d1)
+  raw_headers1_std <- names(d1)
   
   if (single_year) {
-    params <- raw_headers1[4:length(raw_headers1)]
+    params <- raw_headers1_std[4:length(raw_headers1_std)]
   } else {
     d2 <- read_any_file(file2_path, file2_name)
     d2 <- standardize_2factor_names(d2)
-    raw_headers2 <- names(d2)
+    raw_headers2_std <- names(d2)
     
     levels_a_common <- sort_genotypes(intersect(unique(as.character(d1$factor_a)), unique(as.character(d2$factor_a))))
     levels_b_common <- sort_genotypes(intersect(unique(as.character(d1$factor_b)), unique(as.character(d2$factor_b))))
     
     d1 <- d1[d1$factor_a %in% levels_a_common & d1$factor_b %in% levels_b_common, ]
     d2 <- d2[d2$factor_a %in% levels_a_common & d2$factor_b %in% levels_b_common, ]
-    params <- intersect(raw_headers1[4:length(raw_headers1)], raw_headers2[4:length(raw_headers2)])
+    params <- intersect(raw_headers1_std[4:length(raw_headers1_std)], raw_headers2_std[4:length(raw_headers2_std)])
   }
   
   final_df_list <- list()
@@ -1020,7 +1025,8 @@ run_2factor_generalized <- function(file1_path, file2_path = NULL, file1_name, f
   wb <- createWorkbook()
   addWorksheet(wb, "Analysis")
   
-  start_row <- if (single_year) 1 else 3
+  # Set starting offset to prevent headers from overwriting Row 1 of data (Factor A title)
+  start_row <- if (single_year) 2 else 4
   writeData(wb, sheet = 1, x = final_sheet_df, startCol = 1, startRow = start_row, colNames = FALSE)
   
   if (single_year) {
@@ -1044,20 +1050,36 @@ run_2factor_generalized <- function(file1_path, file2_path = NULL, file1_name, f
   }
   
   total_cols <- ncol(final_sheet_df)
-  total_rows <- nrow(final_sheet_df) + start_row
+  total_rows <- nrow(final_sheet_df) + start_row - 1
   
   bold_left <- createStyle(fontName = "Arial", fontSize = 10, textDecoration = "bold", halign = "left")
   bold_center <- createStyle(fontName = "Arial", fontSize = 10, textDecoration = "bold", halign = "center")
   center_data <- createStyle(fontName = "Arial", fontSize = 10, halign = "center")
-  border_top_style <- createStyle(border = "Top", borderColour = "black", borderStyle = "thin")
-  border_bottom_style <- createStyle(border = "Bottom", borderColour = "black", borderStyle = "thin")
+  
+  # Upgraded line styling from thin to bold/medium thickness
+  border_top_style <- createStyle(border = "Top", borderColour = "black", borderStyle = "medium")
+  border_bottom_style <- createStyle(border = "Bottom", borderColour = "black", borderStyle = "medium")
   border_double_bottom <- createStyle(border = "Bottom", borderColour = "black", borderStyle = "double")
   
   labels_col <- final_sheet_df[, 1]
   
+  # Find indices of CV row to clear borders around it
+  cv_idxs <- which(grepl("^CV", labels_col, ignore.case = TRUE))
+  lsd_before_cv_idxs <- cv_idxs - 1  # Get LSD row directly above CV
+  
+  # Bold styling remains for critical summaries
   bold_rows <- which(grepl("Factor A|Factor B|Interaction|F Test|SEm|LSD|CV|Grand Mean", labels_col, ignore.case = TRUE)) + start_row - 1
+  
+  # Set top borders
   border_top_rows <- which(grepl("Factor A|Factor B|Interaction|F Test", labels_col, ignore.case = TRUE)) + start_row - 1
-  border_bottom_rows <- which(grepl("LSD|CV|Grand Mean", labels_col, ignore.case = TRUE)) + start_row - 1
+  
+  # Exclude CV bottom border and the LSD row bottom border right above CV
+  all_bottom_candidates <- which(grepl("LSD|CV|Grand Mean", labels_col, ignore.case = TRUE))
+  exclude_bottom_idxs <- c(cv_idxs, lsd_before_cv_idxs)
+  border_bottom_rows_indices <- setdiff(all_bottom_candidates, exclude_bottom_idxs)
+  border_bottom_rows <- border_bottom_rows_indices + start_row - 1
+  
+  # Set double bottom borders
   border_double_bottom_rows <- which(labels_col == "Grand Mean") + start_row - 1
   
   addStyle(wb, sheet = 1, style = bold_left, rows = 1:total_rows, cols = 1, gridExpand = TRUE)
@@ -1158,7 +1180,7 @@ ui <- fluidPage(
                                     radioButtons("two_factor_plot_type", "Plot Type:",
                                                  choices = c("Factor A Main Effect" = "fact_a",
                                                              "Factor B Main Effect" = "fact_b",
-                                                             "Interaction (Factor A × Factor B)" = "interaction"))
+                                                             "Interaction (Factor A x Factor B)" = "interaction"))
                                   ),
                                   p(tags$b("Downloads (High-Resolution / Editable):")),
                                   downloadButton("download_bar", "Download Bar Chart (PNG)", class = "btn-info", style="margin-bottom:5px; width:100%;"),
@@ -1218,44 +1240,41 @@ ui <- fluidPage(
                  h4("1) 1-Factor RCBD / CRD Layout"),
                  p("Acceptable treatment header names: ", tags$b("genotype, treatment, treatments, genotype, genotypes, varieties, variety, trt, variety, trt, line, lines, strain, cultivar, hybrid"), " etc."),
                  p("Acceptable replication header names: ", tags$b("rep, replication")),
-                 tableHTML <- tags$table(class="table table-bordered",
-                                         tags$thead(
-                                           tags$tr(tags$th("genotype"), tags$th("rep"), tags$th("yield"), tags$th("plant_height"), tags$th("..."))
-                                         ),
-                                         tags$tbody(
-                                           tags$tr(tags$td("Genotype_1"), tags$td("1"), tags$td("4.5"), tags$td("120"), tags$td("...")),
-                                           tags$tr(tags$td("Genotype_1"), tags$td("2"), tags$td("4.2"), tags$td("122"), tags$td("...")),
-                                           tags$tr(tags$td("Genotype_2"), tags$td("1"), tags$td("5.1"), tags$td("135"), tags$td("..."))
-                                         )
+                 tags$table(class="table table-bordered",
+                            tags$thead(
+                              tags$tr(tags$th("genotype"), tags$th("rep"), tags$th("yield"), tags$th("plant_height"), tags$th("..."))
+                            ),
+                            tags$tbody(
+                              tags$tr(tags$td("Genotype_1"), tags$td("1"), tags$td("4.5"), tags$td("120"), tags$td("...")),
+                              tags$tr(tags$td("Genotype_1"), tags$td("2"), tags$td("4.2"), tags$td("122"), tags$td("...")),
+                              tags$tr(tags$td("Genotype_2"), tags$td("1"), tags$td("5.1"), tags$td("135"), tags$td("..."))
+                            )
                  ),
-                 tableHTML,
                  
                  h4("2) Alpha Lattice Design Layout"),
-                 tableHTML_alpha <- tags$table(class="table table-bordered",
-                                               tags$thead(
-                                                 tags$tr(tags$th("rep"), tags$th("block"), tags$th("genotype"), tags$th("yield"), tags$th("..."))
-                                               ),
-                                               tags$tbody(
-                                                 tags$tr(tags$td("1"), tags$td("1"), tags$td("G01"), tags$td("3.8"), tags$td("...")),
-                                                 tags$tr(tags$td("1"), tags$td("1"), tags$td("G02"), tags$td("4.1"), tags$td("...")),
-                                                 tags$tr(tags$td("1"), tags$td("2"), tags$td("G03"), tags$td("3.2"), tags$td("..."))
-                                               )
+                 tags$table(class="table table-bordered",
+                            tags$thead(
+                              tags$tr(tags$th("rep"), tags$th("block"), tags$th("genotype"), tags$th("yield"), tags$th("..."))
+                            ),
+                            tags$tbody(
+                              tags$tr(tags$td("1"), tags$td("1"), tags$td("G01"), tags$td("3.8"), tags$td("...")),
+                              tags$tr(tags$td("1"), tags$td("1"), tags$td("G02"), tags$td("4.1"), tags$td("...")),
+                              tags$tr(tags$td("1"), tags$td("2"), tags$td("G03"), tags$td("3.2"), tags$td("..."))
+                            )
                  ),
-                 tableHTML_alpha,
                  
                  h4("3) 2-Factor Designs (RCBD, CRD, Split-Plot, Strip-Plot) Layout"),
                  p(tags$b("Crucial Note:"), " The calculation engines rely strictly on column sequence for these designs. Column 1 must be Replications, Column 2 must be Factor A, and Column 3 must be Factor B."),
-                 tableHTML_2f <- tags$table(class="table table-bordered",
-                                            tags$thead(
-                                              tags$tr(tags$th("rep (Col 1)"), tags$th("tillage (Col 2 - Factor A)"), tags$th("nitrogen (Col 3 - Factor B)"), tags$th("height (Col 4)"), tags$th("yield (Col 5)"))
-                                            ),
-                                            tags$tbody(
-                                              tags$tr(tags$td("1"), tags$td("Conventional"), tags$td("0"), tags$td("115"), tags$td("3.2")),
-                                              tags$tr(tags$td("1"), tags$td("Conventional"), tags$td("100"), tags$td("130"), tags$td("4.5")),
-                                              tags$tr(tags$td("2"), tags$td("Conventional"), tags$td("0"), tags$td("112"), tags$td("3.1"))
-                                            )
-                 ),
-                 tableHTML_2f
+                 tags$table(class="table table-bordered",
+                            tags$thead(
+                              tags$tr(tags$th("rep (Col 1)"), tags$th("tillage (Col 2 - Factor A)"), tags$th("nitrogen (Col 3 - Factor B)"), tags$th("height (Col 4)"), tags$th("yield (Col 5)"))
+                            ),
+                            tags$tbody(
+                              tags$tr(tags$td("1"), tags$td("Conventional"), tags$td("0"), tags$td("115"), tags$td("3.2")),
+                              tags$tr(tags$td("1"), tags$td("Conventional"), tags$td("100"), tags$td("130"), tags$td("4.5")),
+                              tags$tr(tags$td("2"), tags$td("Conventional"), tags$td("0"), tags$td("112"), tags$td("3.1"))
+                            )
+                 )
         )
       )
     )
