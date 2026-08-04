@@ -308,7 +308,7 @@ construct_2factor_rows <- function(r1, r2 = NULL, single_year = TRUE, var_name, 
       format(round(r2$sem_ab, 3), nsmall=3),
       format(round(r2$lsd_val_ab, 3), nsmall=3),
       format(round(r2$cv_val_ab, 2), nsmall=2),
-      r2$gm, 3
+      format(round(r2$gm, 3), nsmall=3)  # Corrected line
     )
     
     pooled_a <- format(round((r1$means_a + r2$means_a) / 2, 3), nsmall = 3)
